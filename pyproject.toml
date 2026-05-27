@@ -18,6 +18,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [project.scripts]
 serve = "app.main:app"

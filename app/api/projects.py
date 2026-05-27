@@ -14,4 +14,4 @@ async def create_project(
     body: ProjectCreate,
     store: Annotated[ProjectStore, Depends(get_project_store)],
 ) -> Project:
-    return store.create(body.title, body.description)
+    return await store.create(body.title, body.description)

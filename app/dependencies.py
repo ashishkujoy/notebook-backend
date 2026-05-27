@@ -1,7 +1,9 @@
 from functools import lru_cache
 
+from fastapi import Request
+
 from app.store.id_generator import IdGenerator, UUIDGenerator
-from app.store.project_store import InMemoryProjectStore, ProjectStore
+from app.store.project_store import MongoProjectStore, ProjectStore
 
 
 @lru_cache
@@ -9,6 +11,5 @@ def get_id_generator() -> IdGenerator:
     return UUIDGenerator()
 
 
-@lru_cache
-def get_project_store() -> ProjectStore:
-    return InMemoryProjectStore(get_id_generator())
+def get_project_store(request: Request) -> ProjectStore:
+    return MongoProjectStore(request.app.state.db, get_id_generator())

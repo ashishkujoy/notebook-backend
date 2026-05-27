@@ -1,9 +1,22 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+from motor.motor_asyncio import AsyncIOMotorClient
 
 from app.api.health import router as health_router
 from app.api.projects import router as projects_router
+from app.config import settings
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    client = AsyncIOMotorClient(settings.mongodb_uri)
+    app.state.db = client[settings.mongodb_db_name]
+    yield
+    client.close()
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.include_router(health_router)
 app.include_router(projects_router)

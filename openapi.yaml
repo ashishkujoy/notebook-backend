@@ -58,6 +58,42 @@ paths:
               schema:
                 $ref: "#/components/schemas/ValidationError"
 
+  /api/projects/{project_id}/prompts:
+    post:
+      summary: Add a sample prompt to a project
+      operationId: addPrompt
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromptCreate"
+      responses:
+        "201":
+          description: Prompt added and updated project returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "404":
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+        "422":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+
   /api/projects/{project_id}/files:
     post:
       summary: Upload files to a project
@@ -104,6 +140,38 @@ paths:
 
 components:
   schemas:
+    PromptCreate:
+      type: object
+      required:
+        - name
+        - content
+      properties:
+        name:
+          type: string
+          minLength: 1
+          example: Summarize
+        content:
+          type: string
+          minLength: 1
+          example: Summarize the following text in 3 bullet points:
+
+    Prompt:
+      type: object
+      required:
+        - prompt_id
+        - name
+        - content
+      properties:
+        prompt_id:
+          type: string
+          example: abc123
+        name:
+          type: string
+          example: Summarize
+        content:
+          type: string
+          example: Summarize the following text in 3 bullet points:
+
     ProjectCreate:
       type: object
       required:
@@ -147,6 +215,7 @@ components:
         - title
         - description
         - files
+        - prompts
       properties:
         id:
           type: string
@@ -161,6 +230,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/FileMetadata"
+        prompts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Prompt"
 
     ErrorDetail:
       type: object

@@ -8,6 +8,24 @@ class FileMetadata(BaseModel):
     size: int
 
 
+class Prompt(BaseModel):
+    prompt_id: str
+    name: str
+    content: str
+
+
+class PromptCreate(BaseModel):
+    name: str
+    content: str
+
+    @field_validator("name", "content")
+    @classmethod
+    def must_not_be_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("must not be blank")
+        return v
+
+
 class ProjectCreate(BaseModel):
     title: str
     description: str
@@ -25,3 +43,4 @@ class Project(BaseModel):
     title: str
     description: str
     files: list[FileMetadata] = []
+    prompts: list[Prompt] = []

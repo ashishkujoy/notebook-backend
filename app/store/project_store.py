@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
-from app.models.project import FileMetadata, Project
+from app.models.project import FileMetadata, Project, Prompt
 from app.store.id_generator import IdGenerator
 
 
@@ -18,6 +18,9 @@ class ProjectStore(ABC):
 
     @abstractmethod
     async def add_files(self, project_id: str, files: list[FileMetadata]) -> Project: ...
+
+    @abstractmethod
+    async def add_prompt(self, project_id: str, prompt: Prompt) -> Project: ...
 
 
 class InMemoryProjectStore(ProjectStore):
@@ -46,6 +49,12 @@ class InMemoryProjectStore(ProjectStore):
         self._projects[project_id] = updated
         return updated
 
+    async def add_prompt(self, project_id: str, prompt: Prompt) -> Project:
+        project = self._projects[project_id]
+        updated = project.model_copy(update={"prompts": project.prompts + [prompt]})
+        self._projects[project_id] = updated
+        return updated
+
 
 class MongoProjectStore(ProjectStore):
     def __init__(self, db: AsyncIOMotorDatabase, id_generator: IdGenerator) -> None:
@@ -59,28 +68,24 @@ class MongoProjectStore(ProjectStore):
         )
         return Project(id=project_id, title=title, description=description)
 
-    async def get_all(self) -> list[Project]:
-        cursor = self._collection.find()
-        return [
-            Project(
-                id=doc["_id"],
-                title=doc["title"],
-                description=doc["description"],
-                files=[FileMetadata(**f) for f in doc.get("files", [])],
-            )
-            async for doc in cursor
-        ]
-
-    async def get_by_id(self, project_id: str) -> Project | None:
-        doc = await self._collection.find_one({"_id": project_id})
-        if doc is None:
-            return None
+    def _doc_to_project(self, doc: dict) -> Project:
         return Project(
             id=doc["_id"],
             title=doc["title"],
             description=doc["description"],
             files=[FileMetadata(**f) for f in doc.get("files", [])],
+            prompts=[Prompt(**p) for p in doc.get("prompts", [])],
         )
+
+    async def get_all(self) -> list[Project]:
+        cursor = self._collection.find()
+        return [self._doc_to_project(doc) async for doc in cursor]
+
+    async def get_by_id(self, project_id: str) -> Project | None:
+        doc = await self._collection.find_one({"_id": project_id})
+        if doc is None:
+            return None
+        return self._doc_to_project(doc)
 
     async def add_files(self, project_id: str, files: list[FileMetadata]) -> Project:
         file_dicts = [f.model_dump() for f in files]
@@ -88,10 +93,11 @@ class MongoProjectStore(ProjectStore):
             {"_id": project_id},
             {"$push": {"files": {"$each": file_dicts}}},
         )
-        doc = await self._collection.find_one({"_id": project_id})
-        return Project(
-            id=doc["_id"],
-            title=doc["title"],
-            description=doc["description"],
-            files=[FileMetadata(**f) for f in doc.get("files", [])],
+        return await self.get_by_id(project_id)
+
+    async def add_prompt(self, project_id: str, prompt: Prompt) -> Project:
+        await self._collection.update_one(
+            {"_id": project_id},
+            {"$push": {"prompts": prompt.model_dump()}},
         )
+        return await self.get_by_id(project_id)

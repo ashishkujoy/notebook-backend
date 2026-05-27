@@ -11,6 +11,9 @@ class ProjectStore(ABC):
     async def create(self, title: str, description: str) -> Project: ...
 
     @abstractmethod
+    async def get_all(self) -> list[Project]: ...
+
+    @abstractmethod
     async def get_by_id(self, project_id: str) -> Project | None: ...
 
     @abstractmethod
@@ -30,6 +33,9 @@ class InMemoryProjectStore(ProjectStore):
         )
         self._projects[project.id] = project
         return project
+
+    async def get_all(self) -> list[Project]:
+        return list(self._projects.values())
 
     async def get_by_id(self, project_id: str) -> Project | None:
         return self._projects.get(project_id)
@@ -52,6 +58,18 @@ class MongoProjectStore(ProjectStore):
             {"_id": project_id, "title": title, "description": description, "files": []}
         )
         return Project(id=project_id, title=title, description=description)
+
+    async def get_all(self) -> list[Project]:
+        cursor = self._collection.find()
+        return [
+            Project(
+                id=doc["_id"],
+                title=doc["title"],
+                description=doc["description"],
+                files=[FileMetadata(**f) for f in doc.get("files", [])],
+            )
+            async for doc in cursor
+        ]
 
     async def get_by_id(self, project_id: str) -> Project | None:
         doc = await self._collection.find_one({"_id": project_id})

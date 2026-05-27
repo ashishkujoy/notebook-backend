@@ -1,7 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies import get_chat_store, get_project_store
+from app.agent_service import InMemoryAgentService
+from app.dependencies import get_agent_service, get_chat_store, get_project_store
 from app.main import app
 from app.store.chat_store import InMemoryChatStore
 from app.store.id_generator import IdGenerator
@@ -22,8 +23,10 @@ def client():
     id_gen = SequentialIdGenerator()
     project_store = InMemoryProjectStore(id_gen)
     chat_store = InMemoryChatStore(id_gen)
+    agent_service = InMemoryAgentService()
     app.dependency_overrides[get_project_store] = lambda: project_store
     app.dependency_overrides[get_chat_store] = lambda: chat_store
+    app.dependency_overrides[get_agent_service] = lambda: agent_service
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -80,7 +83,7 @@ def test_send_message_appends_user_and_assistant_messages(client, project_id):
     messages = response.json()["messages"]
     assert len(messages) == 2
     assert messages[0] == {"role": "user", "content": "hi there"}
-    assert messages[1] == {"role": "assistant", "content": "hello"}
+    assert messages[1] == {"role": "assistant", "content": "test response"}
 
 
 def test_send_message_unknown_chat_returns_404(client, project_id):

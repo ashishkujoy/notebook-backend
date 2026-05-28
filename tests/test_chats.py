@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -9,6 +11,15 @@ from app.store.file_store import InMemoryFileStore
 from app.store.id_generator import IdGenerator
 from app.store.project_store import InMemoryProjectStore
 from app.title_service import InMemoryTitleService
+
+
+def _parse_sse_done_chat(response) -> dict:
+    for line in response.text.split("\n"):
+        if line.startswith("data: "):
+            event = json.loads(line[6:])
+            if event.get("type") == "done":
+                return event["chat"]
+    raise AssertionError(f"No 'done' event in SSE response: {response.text!r}")
 
 
 class SequentialIdGenerator(IdGenerator):
@@ -117,8 +128,9 @@ def test_send_message_appends_user_and_assistant_messages(client, project_id):
         json={"content": "hi there"},
     )
 
-    assert response.status_code == 201
-    messages = response.json()["messages"]
+    assert response.status_code == 200
+    chat = _parse_sse_done_chat(response)
+    messages = chat["messages"]
     assert len(messages) == 2
     assert messages[0] == {"role": "user", "content": "hi there"}
     assert messages[1] == {"role": "assistant", "content": "test response"}
@@ -145,7 +157,7 @@ def test_send_multiple_messages_accumulates_history(client, project_id):
         json={"content": "second"},
     )
 
-    messages = response.json()["messages"]
+    messages = _parse_sse_done_chat(response)["messages"]
     assert len(messages) == 4
     assert messages[0]["content"] == "first"
     assert messages[2]["content"] == "second"

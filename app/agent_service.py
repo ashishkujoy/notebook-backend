@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 from pydantic_ai import Agent
@@ -17,9 +18,9 @@ class FileContent:
 
 class AgentService(ABC):
     @abstractmethod
-    async def get_response(
+    def stream_response(
         self, user_message: str, history: list[ChatMessage], file_contents: list[FileContent]
-    ) -> str: ...
+    ) -> AsyncIterator[str]: ...
 
 
 def _build_file_instructions(file_contents: list[FileContent]) -> str | None:
@@ -37,9 +38,9 @@ class PydanticAIAgentService(AgentService):
     def __init__(self, agent: Agent) -> None:
         self._agent = agent
 
-    async def get_response(
+    async def stream_response(
         self, user_message: str, history: list[ChatMessage], file_contents: list[FileContent]
-    ) -> str:
+    ) -> AsyncIterator[str]:
         message_history = [
             ModelRequest(parts=[UserPromptPart(content=msg.content)])
             if msg.role == "user"
@@ -52,20 +53,21 @@ class PydanticAIAgentService(AgentService):
             AnthropicModelSettings(anthropic_cache_instructions=True) if instructions else None
         )
 
-        result = await self._agent.run(
+        async with self._agent.run_stream(
             user_message,
             message_history=message_history,
             instructions=instructions,
             model_settings=model_settings,
-        )
-        return result.output
+        ) as result:
+            async for chunk in result.stream_text(delta=True):
+                yield chunk
 
 
 class InMemoryAgentService(AgentService):
     def __init__(self, reply: str = "test response") -> None:
         self._reply = reply
 
-    async def get_response(
+    async def stream_response(
         self, user_message: str, history: list[ChatMessage], file_contents: list[FileContent]
-    ) -> str:
-        return self._reply
+    ) -> AsyncIterator[str]:
+        yield self._reply

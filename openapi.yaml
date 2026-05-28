@@ -173,7 +173,15 @@ paths:
 
   /api/projects/{project_id}/chats/{chat_id}/messages:
     post:
-      summary: Send a message in a chat
+      summary: Send a message in a chat (streaming)
+      description: |
+        Streams the assistant reply as Server-Sent Events (SSE).
+
+        Each event is a JSON object on a `data:` line followed by two newlines.
+        Two event types are emitted:
+
+        - `{"type": "chunk", "content": "<text>"}` — incremental text chunk from the model
+        - `{"type": "done", "chat": <Chat>}` — final event containing the fully updated chat (with both messages persisted)
       operationId: sendMessage
       parameters:
         - name: project_id
@@ -193,14 +201,14 @@ paths:
             schema:
               $ref: "#/components/schemas/SendMessageRequest"
       responses:
-        "201":
-          description: Message sent and updated chat returned
+        "200":
+          description: SSE stream of assistant reply chunks, ending with the updated chat
           content:
-            application/json:
+            text/event-stream:
               schema:
-                $ref: "#/components/schemas/Chat"
+                $ref: "#/components/schemas/ChatStreamEvent"
         "404":
-          description: Chat not found
+          description: Chat or project not found
           content:
             application/json:
               schema:
@@ -414,6 +422,26 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Prompt"
+
+    ChatStreamEvent:
+      oneOf:
+        - type: object
+          required: [type, content]
+          properties:
+            type:
+              type: string
+              enum: [chunk]
+            content:
+              type: string
+              example: "Here is the answer"
+        - type: object
+          required: [type, chat]
+          properties:
+            type:
+              type: string
+              enum: [done]
+            chat:
+              $ref: "#/components/schemas/Chat"
 
     ErrorDetail:
       type: object

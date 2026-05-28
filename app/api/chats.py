@@ -2,13 +2,20 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.agent_service import AgentService
-from app.dependencies import get_agent_service, get_chat_store, get_project_store
+from app.agent_service import AgentService, FileContent
+from app.dependencies import get_agent_service, get_chat_store, get_file_store, get_project_store
 from app.models.chat import Chat, ChatMessage, SendMessageRequest
 from app.store.chat_store import ChatStore
+from app.store.file_store import FileStore
 from app.store.project_store import ProjectStore
 
 router = APIRouter(prefix="/api/projects/{project_id}/chats")
+
+_TEXT_CONTENT_TYPES = {"application/json", "application/xml", "application/yaml"}
+
+
+def _is_text(content_type: str) -> bool:
+    return content_type.startswith("text/") or content_type in _TEXT_CONTENT_TYPES
 
 
 @router.post("", status_code=201)
@@ -41,13 +48,35 @@ async def send_message(
     chat_id: str,
     body: SendMessageRequest,
     chat_store: Annotated[ChatStore, Depends(get_chat_store)],
+    project_store: Annotated[ProjectStore, Depends(get_project_store)],
+    file_store: Annotated[FileStore, Depends(get_file_store)],
     agent_service: Annotated[AgentService, Depends(get_agent_service)],
 ) -> Chat:
     chat = await chat_store.get_by_id(chat_id)
     if chat is None or chat.project_id != project_id:
         raise HTTPException(status_code=404, detail="Chat not found")
 
-    reply = await agent_service.get_response(body.content, chat.messages)
+    project = await project_store.get_by_id(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    file_contents: list[FileContent] = []
+    for file_meta in project.files:
+        if not _is_text(file_meta.content_type):
+            continue
+        try:
+            raw = await file_store.get_content(file_meta.file_id)
+            file_contents.append(
+                FileContent(
+                    filename=file_meta.filename,
+                    content_type=file_meta.content_type,
+                    text=raw.decode("utf-8", errors="replace"),
+                )
+            )
+        except Exception:
+            pass
+
+    reply = await agent_service.get_response(body.content, chat.messages, file_contents)
     user_message = ChatMessage(role="user", content=body.content)
     assistant_message = ChatMessage(role="assistant", content=reply)
 

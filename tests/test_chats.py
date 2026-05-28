@@ -2,9 +2,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.agent_service import InMemoryAgentService
-from app.dependencies import get_agent_service, get_chat_store, get_project_store
+from app.dependencies import get_agent_service, get_chat_store, get_file_store, get_project_store
 from app.main import app
 from app.store.chat_store import InMemoryChatStore
+from app.store.file_store import InMemoryFileStore
 from app.store.id_generator import IdGenerator
 from app.store.project_store import InMemoryProjectStore
 
@@ -23,9 +24,11 @@ def client():
     id_gen = SequentialIdGenerator()
     project_store = InMemoryProjectStore(id_gen)
     chat_store = InMemoryChatStore(id_gen)
+    file_store = InMemoryFileStore(id_gen)
     agent_service = InMemoryAgentService()
     app.dependency_overrides[get_project_store] = lambda: project_store
     app.dependency_overrides[get_chat_store] = lambda: chat_store
+    app.dependency_overrides[get_file_store] = lambda: file_store
     app.dependency_overrides[get_agent_service] = lambda: agent_service
     yield TestClient(app)
     app.dependency_overrides.clear()

@@ -13,6 +13,9 @@ class FileStore(ABC):
     async def save(self, file: UploadFile) -> FileMetadata: ...
 
     @abstractmethod
+    async def get_content(self, file_id: str) -> bytes: ...
+
+    @abstractmethod
     async def delete(self, file_id: str) -> None: ...
 
 
@@ -34,6 +37,10 @@ class GridFSFileStore(FileStore):
             content_type=file.content_type or "application/octet-stream",
             size=len(contents),
         )
+
+    async def get_content(self, file_id: str) -> bytes:
+        stream = await self._bucket.open_download_stream(ObjectId(file_id))
+        return await stream.read()
 
     async def delete(self, file_id: str) -> None:
         await self._bucket.delete(ObjectId(file_id))
@@ -57,6 +64,9 @@ class InMemoryFileStore(FileStore):
         self._files[file_id] = contents
         self._metadata[file_id] = metadata
         return metadata
+
+    async def get_content(self, file_id: str) -> bytes:
+        return self._files.get(file_id, b"")
 
     async def delete(self, file_id: str) -> None:
         self._files.pop(file_id, None)

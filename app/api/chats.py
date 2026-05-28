@@ -4,7 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
 from app.agent_service import AgentService, FileContent
 from app.dependencies import get_agent_service, get_chat_store, get_file_store, get_project_store, get_title_service
-from app.models.chat import Chat, ChatMessage, SendMessageRequest
+from app.models.chat import Chat, ChatMessage, ChatSummary, SendMessageRequest
 from app.store.chat_store import ChatStore
 from app.store.file_store import FileStore
 from app.store.project_store import ProjectStore
@@ -17,6 +17,18 @@ _TEXT_CONTENT_TYPES = {"application/json", "application/xml", "application/yaml"
 
 def _is_text(content_type: str) -> bool:
     return content_type.startswith("text/") or content_type in _TEXT_CONTENT_TYPES
+
+
+@router.get("")
+async def list_chats(
+    project_id: str,
+    project_store: Annotated[ProjectStore, Depends(get_project_store)],
+    chat_store: Annotated[ChatStore, Depends(get_chat_store)],
+) -> list[ChatSummary]:
+    project = await project_store.get_by_id(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return await chat_store.get_by_project_id(project_id)
 
 
 @router.post("", status_code=201)

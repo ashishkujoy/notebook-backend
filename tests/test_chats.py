@@ -46,6 +46,38 @@ def project_id(client):
     return response.json()["id"]
 
 
+def test_list_chats_returns_empty_for_project_with_no_chats(client, project_id):
+    response = client.get(f"/api/projects/{project_id}/chats")
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_list_chats_unknown_project_returns_404(client):
+    response = client.get("/api/projects/nonexistent/chats")
+
+    assert response.status_code == 404
+
+
+def test_list_chats_returns_summaries_sorted_latest_updated_first(client, project_id):
+    chat1_id = client.post(f"/api/projects/{project_id}/chats").json()["id"]
+    chat2_id = client.post(f"/api/projects/{project_id}/chats").json()["id"]
+    client.post(
+        f"/api/projects/{project_id}/chats/{chat1_id}/messages",
+        json={"content": "hello"},
+    )
+
+    response = client.get(f"/api/projects/{project_id}/chats")
+
+    assert response.status_code == 200
+    summaries = response.json()
+    assert len(summaries) == 2
+    assert summaries[0]["id"] == chat1_id
+    assert summaries[1]["id"] == chat2_id
+    assert "title" in summaries[0]
+    assert "updated_at" in summaries[0]
+
+
 def test_create_chat_returns_201(client, project_id):
     response = client.post(f"/api/projects/{project_id}/chats")
 

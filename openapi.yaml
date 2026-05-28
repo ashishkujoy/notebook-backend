@@ -95,6 +95,30 @@ paths:
                 $ref: "#/components/schemas/ValidationError"
 
   /api/projects/{project_id}/chats:
+    get:
+      summary: List chats for a project
+      operationId: listChats
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Chats sorted by most recently updated first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatSummary"
+        "404":
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
     post:
       summary: Create a chat in a project
       operationId: createChat
@@ -242,12 +266,31 @@ components:
           type: string
           example: Hello, can you summarize this?
 
+    ChatSummary:
+      type: object
+      required:
+        - id
+        - updated_at
+      properties:
+        id:
+          type: string
+          example: abc123
+        title:
+          type: string
+          nullable: true
+          example: Python Debugging Help
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-05-28T10:30:00Z"
+
     Chat:
       type: object
       required:
         - id
         - project_id
         - messages
+        - updated_at
       properties:
         id:
           type: string
@@ -255,10 +298,18 @@ components:
         project_id:
           type: string
           example: xyz456
+        title:
+          type: string
+          nullable: true
+          example: Python Debugging Help
         messages:
           type: array
           items:
             $ref: "#/components/schemas/ChatMessage"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-05-28T10:30:00Z"
 
     SendMessageRequest:
       type: object

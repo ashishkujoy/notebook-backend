@@ -11,6 +11,7 @@ class ChatMessage(BaseModel):
 class Chat(BaseModel):
     id: str
     project_id: str
+    title: str | None = None
     messages: list[ChatMessage] = []
 
 

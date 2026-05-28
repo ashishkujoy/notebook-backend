@@ -1,13 +1,14 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
 from app.agent_service import AgentService, FileContent
-from app.dependencies import get_agent_service, get_chat_store, get_file_store, get_project_store
+from app.dependencies import get_agent_service, get_chat_store, get_file_store, get_project_store, get_title_service
 from app.models.chat import Chat, ChatMessage, SendMessageRequest
 from app.store.chat_store import ChatStore
 from app.store.file_store import FileStore
 from app.store.project_store import ProjectStore
+from app.title_service import TitleService
 
 router = APIRouter(prefix="/api/projects/{project_id}/chats")
 
@@ -42,15 +43,28 @@ async def get_chat(
     return chat
 
 
+async def _generate_and_set_title(
+    messages: list[ChatMessage],
+    chat_id: str,
+    chat_store: ChatStore,
+    title_service: TitleService,
+) -> None:
+    title = await title_service.generate_title(messages)
+    if title:
+        await chat_store.update_title(chat_id, title)
+
+
 @router.post("/{chat_id}/messages", status_code=201)
 async def send_message(
     project_id: str,
     chat_id: str,
     body: SendMessageRequest,
+    background_tasks: BackgroundTasks,
     chat_store: Annotated[ChatStore, Depends(get_chat_store)],
     project_store: Annotated[ProjectStore, Depends(get_project_store)],
     file_store: Annotated[FileStore, Depends(get_file_store)],
     agent_service: Annotated[AgentService, Depends(get_agent_service)],
+    title_service: Annotated[TitleService, Depends(get_title_service)],
 ) -> Chat:
     chat = await chat_store.get_by_id(chat_id)
     if chat is None or chat.project_id != project_id:
@@ -80,4 +94,15 @@ async def send_message(
     user_message = ChatMessage(role="user", content=body.content)
     assistant_message = ChatMessage(role="assistant", content=reply)
 
-    return await chat_store.append_messages(chat_id, [user_message, assistant_message])
+    updated_chat = await chat_store.append_messages(chat_id, [user_message, assistant_message])
+
+    if updated_chat.title is None:
+        background_tasks.add_task(
+            _generate_and_set_title,
+            updated_chat.messages,
+            chat_id,
+            chat_store,
+            title_service,
+        )
+
+    return updated_chat

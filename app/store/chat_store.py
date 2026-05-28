@@ -16,6 +16,9 @@ class ChatStore(ABC):
     @abstractmethod
     async def append_messages(self, chat_id: str, messages: list[ChatMessage]) -> Chat: ...
 
+    @abstractmethod
+    async def update_title(self, chat_id: str, title: str) -> Chat: ...
+
 
 class InMemoryChatStore(ChatStore):
     def __init__(self, id_generator: IdGenerator) -> None:
@@ -36,6 +39,12 @@ class InMemoryChatStore(ChatStore):
         self._chats[chat_id] = updated
         return updated
 
+    async def update_title(self, chat_id: str, title: str) -> Chat:
+        chat = self._chats[chat_id]
+        updated = chat.model_copy(update={"title": title})
+        self._chats[chat_id] = updated
+        return updated
+
 
 class MongoChatStore(ChatStore):
     def __init__(self, db: AsyncIOMotorDatabase, id_generator: IdGenerator) -> None:
@@ -46,6 +55,7 @@ class MongoChatStore(ChatStore):
         return Chat(
             id=doc["_id"],
             project_id=doc["project_id"],
+            title=doc.get("title"),
             messages=[ChatMessage(**m) for m in doc.get("messages", [])],
         )
 
@@ -67,5 +77,12 @@ class MongoChatStore(ChatStore):
         await self._collection.update_one(
             {"_id": chat_id},
             {"$push": {"messages": {"$each": message_dicts}}},
+        )
+        return await self.get_by_id(chat_id)
+
+    async def update_title(self, chat_id: str, title: str) -> Chat:
+        await self._collection.update_one(
+            {"_id": chat_id},
+            {"$set": {"title": title}},
         )
         return await self.get_by_id(chat_id)

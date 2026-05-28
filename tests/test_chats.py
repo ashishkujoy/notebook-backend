@@ -2,12 +2,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.agent_service import InMemoryAgentService
-from app.dependencies import get_agent_service, get_chat_store, get_file_store, get_project_store
+from app.dependencies import get_agent_service, get_chat_store, get_file_store, get_project_store, get_title_service
 from app.main import app
 from app.store.chat_store import InMemoryChatStore
 from app.store.file_store import InMemoryFileStore
 from app.store.id_generator import IdGenerator
 from app.store.project_store import InMemoryProjectStore
+from app.title_service import InMemoryTitleService
 
 
 class SequentialIdGenerator(IdGenerator):
@@ -26,10 +27,12 @@ def client():
     chat_store = InMemoryChatStore(id_gen)
     file_store = InMemoryFileStore(id_gen)
     agent_service = InMemoryAgentService()
+    title_service = InMemoryTitleService()
     app.dependency_overrides[get_project_store] = lambda: project_store
     app.dependency_overrides[get_chat_store] = lambda: chat_store
     app.dependency_overrides[get_file_store] = lambda: file_store
     app.dependency_overrides[get_agent_service] = lambda: agent_service
+    app.dependency_overrides[get_title_service] = lambda: title_service
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -114,3 +117,100 @@ def test_send_multiple_messages_accumulates_history(client, project_id):
     assert len(messages) == 4
     assert messages[0]["content"] == "first"
     assert messages[2]["content"] == "second"
+
+
+def test_send_message_sets_title_from_first_exchange():
+    id_gen = SequentialIdGenerator()
+    project_store = InMemoryProjectStore(id_gen)
+    chat_store = InMemoryChatStore(id_gen)
+    title_service = InMemoryTitleService(titles=["Python Debugging Help"])
+    app.dependency_overrides[get_project_store] = lambda: project_store
+    app.dependency_overrides[get_chat_store] = lambda: chat_store
+    app.dependency_overrides[get_file_store] = lambda: InMemoryFileStore(id_gen)
+    app.dependency_overrides[get_agent_service] = lambda: InMemoryAgentService()
+    app.dependency_overrides[get_title_service] = lambda: title_service
+
+    client = TestClient(app)
+    project_id_local = client.post(
+        "/api/projects/create",
+        json={"title": "Test Project", "description": "For title tests"},
+    ).json()["id"]
+    chat_id = client.post(f"/api/projects/{project_id_local}/chats").json()["id"]
+
+    client.post(
+        f"/api/projects/{project_id_local}/chats/{chat_id}/messages",
+        json={"content": "How do I fix this Python bug?"},
+    )
+
+    chat = client.get(f"/api/projects/{project_id_local}/chats/{chat_id}").json()
+    assert chat["title"] == "Python Debugging Help"
+
+    app.dependency_overrides.clear()
+
+
+def test_send_message_retries_title_on_subsequent_message():
+    id_gen = SequentialIdGenerator()
+    project_store = InMemoryProjectStore(id_gen)
+    chat_store = InMemoryChatStore(id_gen)
+    # First call returns None (not enough context), second returns a title
+    title_service = InMemoryTitleService(titles=[None, "Greeting Turned Discussion"])
+    app.dependency_overrides[get_project_store] = lambda: project_store
+    app.dependency_overrides[get_chat_store] = lambda: chat_store
+    app.dependency_overrides[get_file_store] = lambda: InMemoryFileStore(id_gen)
+    app.dependency_overrides[get_agent_service] = lambda: InMemoryAgentService()
+    app.dependency_overrides[get_title_service] = lambda: title_service
+
+    client = TestClient(app)
+    project_id_local = client.post(
+        "/api/projects/create",
+        json={"title": "Test Project", "description": "For title tests"},
+    ).json()["id"]
+    chat_id = client.post(f"/api/projects/{project_id_local}/chats").json()["id"]
+
+    client.post(
+        f"/api/projects/{project_id_local}/chats/{chat_id}/messages",
+        json={"content": "hi"},
+    )
+    assert client.get(f"/api/projects/{project_id_local}/chats/{chat_id}").json()["title"] is None
+
+    client.post(
+        f"/api/projects/{project_id_local}/chats/{chat_id}/messages",
+        json={"content": "can you help me with something?"},
+    )
+    chat = client.get(f"/api/projects/{project_id_local}/chats/{chat_id}").json()
+    assert chat["title"] == "Greeting Turned Discussion"
+
+    app.dependency_overrides.clear()
+
+
+def test_send_message_does_not_regenerate_title_once_set():
+    id_gen = SequentialIdGenerator()
+    project_store = InMemoryProjectStore(id_gen)
+    chat_store = InMemoryChatStore(id_gen)
+    title_service = InMemoryTitleService(titles=["First Title", "Second Title"])
+    app.dependency_overrides[get_project_store] = lambda: project_store
+    app.dependency_overrides[get_chat_store] = lambda: chat_store
+    app.dependency_overrides[get_file_store] = lambda: InMemoryFileStore(id_gen)
+    app.dependency_overrides[get_agent_service] = lambda: InMemoryAgentService()
+    app.dependency_overrides[get_title_service] = lambda: title_service
+
+    client = TestClient(app)
+    project_id_local = client.post(
+        "/api/projects/create",
+        json={"title": "Test Project", "description": "For title tests"},
+    ).json()["id"]
+    chat_id = client.post(f"/api/projects/{project_id_local}/chats").json()["id"]
+
+    client.post(
+        f"/api/projects/{project_id_local}/chats/{chat_id}/messages",
+        json={"content": "first message"},
+    )
+    client.post(
+        f"/api/projects/{project_id_local}/chats/{chat_id}/messages",
+        json={"content": "second message"},
+    )
+
+    chat = client.get(f"/api/projects/{project_id_local}/chats/{chat_id}").json()
+    assert chat["title"] == "First Title"
+
+    app.dependency_overrides.clear()
